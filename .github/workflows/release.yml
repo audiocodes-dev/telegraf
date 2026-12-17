@@ -1,0 +1,41 @@
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+name: Release
+permissions:
+  contents: write
+jobs:
+  publish:
+    strategy:
+      matrix:
+        arch:
+          - amd64
+          - arm64
+    name: Build linux ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          # Keep in sync with scripts/installgo_linux.sh
+          go-version: '1.27.5'
+      - name: Build
+        run: |
+          pkg=github.com/influxdata/telegraf/internal
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -o telegraf_linux_${{ matrix.arch }} \
+            -ldflags "-w -s -X $pkg.Version=${GITHUB_REF_NAME#v} -X $pkg.Commit=${GITHUB_SHA::8} -X $pkg.Branch=release-1.41" \
+            ./cmd/telegraf
+      - name: Test version
+        if: matrix.arch == 'amd64'
+        run: ./telegraf_linux_amd64 version
+      - name: Compress
+        run: xz -T0 telegraf_linux_${{ matrix.arch }}
+      - name: Upload binary to release
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: telegraf_linux_${{ matrix.arch }}.xz
+          asset_name: telegraf_linux_${{ matrix.arch }}.xz
+          tag: ${{ github.ref }}
